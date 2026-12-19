@@ -15,7 +15,7 @@
 - Git 规则见 `CLAUDE.md` 第二章：main 上只允许本 task 的一次初始提交，之后所有 step 在 `feature/初始化仓库与基础配置` 分支；每 step 一次提交（`chore(初始化仓库与基础配置):step <N> - <做了什么>`）；task 结束等用户确认后合并到 dev。
 - **特殊说明**：Step 2–5 只写文件、不单独提交（它们必须与 Step 6 的首次提交合并，否则 main 上会出现多次提交）。这是本 task 唯一允许「多个 step 合一次提交」的地方，理由写在 Step 6。
 
-- [ ] **Step 1: 初始化 git，默认分支为 main**
+- [x] **Step 1: 初始化 git，默认分支为 main**
 
 ```bash
 cd /d/study/six/learnClaudeCode/DeepseekProject1
@@ -24,11 +24,11 @@ git init -b main
 
 此时仓库为空，还没有任何提交，工作区只有已有的 `docs/` 与 `CLAUDE.md`。
 
-- [ ] **Step 2: 写 `.gitignore`**
+- [x] **Step 2: 写 `.gitignore`**
 
 覆盖：`node_modules/`、`dist/`、`__pycache__/`、`.venv/`、`.env`、`*.pyc`、`.pytest_cache/`、`.DS_Store`。
 
-- [ ] **Step 3: 写 `docker-compose.yml`**
+- [x] **Step 3: 写 `docker-compose.yml`**
 
 ```yaml
 services:
@@ -54,7 +54,7 @@ volumes:
   mysql_data:
 ```
 
-- [ ] **Step 4: 写 `.env.example`**
+- [x] **Step 4: 写 `.env.example`**
 
 ```
 DEEPSEEK_API_KEY=
@@ -72,11 +72,11 @@ JWT_TTL_SECONDS=604800
 ALLOWED_MODELS=deepseek-flash,deepseek-v4-pro
 ```
 
-- [ ] **Step 5: 写最小 `README.md`**（占位，Task 14 补全）
+- [x] **Step 5: 写最小 `README.md`**（占位，Task 14 补全）
 
 只需标题、一句项目说明、以及「详细启动步骤见 Task 14 完成后补全」。
 
-- [ ] **Step 6: main 上的唯一一次初始提交，然后建 dev 与 feature 分支**
+- [x] **Step 6: main 上的唯一一次初始提交，然后建 dev 与 feature 分支**
 
 Step 2–5 的文件一起提交，并把已有的 `docs/` 与 `CLAUDE.md` 一并纳入（它们是开工前就存在的规范文档，同属仓库初始内容）。
 
@@ -90,7 +90,7 @@ git checkout -b "feature/初始化仓库与基础配置"
 
 > 为什么把 Step 2–5 合并进 Step 6：main 只允许一次初始提交，而空仓库无法先提交再写文件。这是规则里唯一例外，已在本文件全局约束中声明。
 
-- [ ] **Step 7: 起服务并验证（在 feature 分支）**
+- [x] **Step 7: 起服务并验证（在 feature 分支）**
 
 Run: `docker compose up -d && docker compose ps`
 Expected: mysql 与 redis 均为 `running`，mysql 为 `healthy`。
@@ -104,7 +104,7 @@ git commit -m "chore(初始化仓库与基础配置):step 7 - 启动 mysql 与 r
 
 （若 Step 7 未改动文件，用 `git commit --allow-empty -m "..."` 保留 one-step-one-commit 的可追溯性。）
 
-- [ ] **Step 8: 建测试库（在 feature 分支）**
+- [x] **Step 8: 建测试库（在 feature 分支）**
 
 ```bash
 docker compose exec mysql mysql -uroot -proot -e "CREATE DATABASE IF NOT EXISTS chat_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
