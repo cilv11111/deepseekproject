@@ -1,0 +1,91 @@
+from collections.abc import AsyncIterator
+
+import httpx
+import pytest_asyncio
+import redis.asyncio as aioredis
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from app.config import settings
+from app.db import Base, get_session
+from app.main import app
+from app.models import Conversation, InviteCode, Message, UsageEvent, User
+
+
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
+async def engine_test():
+    engine = create_async_engine(
+        settings.test_database_url,
+        poolclass=NullPool,
+        connect_args={"allow_public_key_retrieval": True},
+    )
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    yield engine
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+    await engine.dispose()
+
+
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
+async def session_factory(engine_test):
+    return async_sessionmaker(engine_test, expire_on_commit=False, class_=AsyncSession)
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def session(session_factory) -> AsyncIterator[AsyncSession]:
+    async with session_factory() as s:
+        yield s
+    # 清理顺序必须满足外键依赖：
+    # messages → conversations → usage_events → invite_codes → users。
+    # invite_codes.used_by 与 created_by 都指向 users，且 users 被多表引用，
+    # 单条 DELETE 会因外键约束卡住（MySQL 会一直等锁），所以逐表按序删除。
+    async with session_factory() as cleanup:
+        await cleanup.execute(delete(Message))
+        await cleanup.execute(delete(Conversation))
+        await cleanup.execute(delete(UsageEvent))
+        await cleanup.execute(delete(InviteCode))
+        await cleanup.execute(delete(User))
+        await cleanup.commit()
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def redis() -> AsyncIterator[aioredis.Redis]:
+    client = aioredis.from_url(settings.redis_url, decode_responses=True)
+    await client.flushdb()
+    yield client
+    await client.flushdb()
+    await client.aclose()
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def client(session) -> AsyncIterator[httpx.AsyncClient]:
+    async def override_get_session():
+        yield session
+
+    app.dependency_overrides[get_session] = override_get_session
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport,
+        base_url="http://test",
+        headers={"Origin": settings.app_origin},
+    ) as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def raw_client() -> AsyncIterator[httpx.AsyncClient]:
+    """不带默认 Origin 的客户端，用于 Origin 守卫测试。"""
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c
+
+
+async def create_user(session: AsyncSession, email: str = "a@b.c", display_name: str = "A") -> User:
+    user = User(email=email, password_hash="x", display_name=display_name)
+    session.add(user)
+    await session.commit()
+    await session.refresh(user)
+    return user
