@@ -60,7 +60,7 @@ Expected: FAIL（`ModuleNotFoundError: app.services.invites`）—— 实测通�
 
 - [x] **Step 3: 实现 `app/services/invites.py`**
 
-- `CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"`（24 位）
+- `CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"`（**32 位**：24 个字母 + 8 个数字；原计划误写为 24 位，已修正）
 - `generate_code`：`"".join(secrets.choice(CODE_ALPHABET) for _ in range(12))`，`created_at` 用 `datetime.now(timezone.utc)`；冲突重试最多 5 次，**用 `begin_nested()`（SAVEPOINT）** 而非 `session.rollback()`；`note` 原样存。
 - `consume_code`：`select(InviteCode).where(InviteCode.code == code).with_for_update()`；无行或 `used_by is not None` 都抛同一句 `ValueError`；成功则写 `used_by = user_id`、`used_at = datetime.now(timezone.utc)`。函数内不 `commit`，原子性由调用方事务保证。
 - `count_today_by_creator`：`begin_of_today_beijing(now_utc)` 转 UTC 后 `where(created_by == user_id, created_at >= begin)` 的 `count()`。
