@@ -1,11 +1,17 @@
 from datetime import datetime, timedelta, timezone
 
 import jwt
+import pytest
 from sqlalchemy import select
 
 from app.config import settings
 from app.models import InviteCode, User
-from app.services.auth import create_access_token, hash_password
+from app.services.auth import (
+    InvalidTokenError,
+    create_access_token,
+    decode_access_token,
+    hash_password,
+)
 from app.services.invites import generate_code
 
 REGISTER_PAYLOAD = {
@@ -252,3 +258,26 @@ def test_hash_password_verifies():
     hashed = hash_password("password123")
     assert hashed.startswith("$argon2")
     assert hashed != "password123"
+
+
+def test_decode_rejects_alg_none_forged_token():
+    """攻击者用 alg=none 伪造 token 必须被拒（算法白名单）。"""
+    forged = jwt.encode(
+        {"sub": "7", "iat": 1, "exp": 9_999_999_999, "jti": "x"},
+        key=None,
+        algorithm="none",
+    )
+    with pytest.raises(InvalidTokenError):
+        decode_access_token(forged)
+
+
+async def test_me_alg_none_forged_token_401(client):
+    forged = jwt.encode(
+        {"sub": "1", "iat": 1, "exp": 9_999_999_999, "jti": "x"},
+        key=None,
+        algorithm="none",
+    )
+    client.cookies.set("access_token", forged)
+
+    r = await client.get("/api/auth/me")
+    assert r.status_code == 401
