@@ -30,9 +30,26 @@ def build_client() -> AsyncOpenAI:
 
 
 def _search_count_from(usage) -> int:  # noqa: ANN001 - SDK 对象
-    server_tool_use = getattr(usage, "server_tool_use", None)
+    """取联网搜索的计费次数。
+
+    DeepSeek 在 usage 里返回 server_tool_use（OpenAI 规范之外的扩展字段），
+    openai SDK 不把它解析成属性，而是放进 Pydantic 的 model_extra。
+    只读属性会永远拿到 0 —— 必须读 model_extra。
+    """
+    server_tool_use = None
+
+    extra = getattr(usage, "model_extra", None)
+    if isinstance(extra, dict):
+        server_tool_use = extra.get("server_tool_use")
+
+    if server_tool_use is None:
+        # 兼容未来 SDK 若把它提升为正式属性
+        server_tool_use = getattr(usage, "server_tool_use", None)
+
     if server_tool_use is None:
         return 0
+    if isinstance(server_tool_use, dict):
+        return int(server_tool_use.get("tool_search", 0) or 0)
     return int(getattr(server_tool_use, "tool_search", 0) or 0)
 
 
