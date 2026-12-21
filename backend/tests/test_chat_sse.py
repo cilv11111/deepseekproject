@@ -440,6 +440,46 @@ async def test_cancel_persists_partial(session_factory, redis, session, auth_use
     assert (await session.scalar(select(func.count()).select_from(UsageEvent))) == 1
 
 
+async def test_generator_exit_persists_as_incomplete(session_factory, redis, session, auth_user):
+    """客户端点「停止」时 Starlette 用 aclose()，抛的是 GeneratorExit 而非 CancelledError。
+
+    GeneratorExit 继承自 BaseException，`except Exception` 捕不到，
+    若只处理 CancelledError，已收内容会被误存为 is_complete=True。
+    """
+    import app.services.llm as llm_mod
+    from app.routers.chat import _reply_stream
+
+    conv = await _create_conversation_for_user(session, auth_user.id)
+
+    async def slow_stream(*, model, messages, web_search):
+        yield {"type": "delta", "text": "第一段"}
+        await asyncio.sleep(5)
+        yield {"type": "delta", "text": "第二段"}
+
+    original = llm_mod.stream_completion
+    llm_mod.stream_completion = slow_stream
+    try:
+        gen = _reply_stream(
+            conv_id=conv.id,
+            user_id=auth_user.id,
+            model=CHAT_MODEL,
+            web_search=False,
+            context=[{"role": "user", "content": "你好"}],
+            session_factory=session_factory,
+            redis=redis,
+        )
+        await gen.__anext__()          # 收到第一段
+        await gen.aclose()             # 模拟客户端断开
+    finally:
+        llm_mod.stream_completion = original
+
+    await session.rollback()
+    assistant = await session.scalar(select(Message).where(Message.role == "assistant"))
+    assert assistant is not None
+    assert assistant.content == "第一段"
+    assert assistant.is_complete is False
+
+
 async def _create_conversation_for_user(session, user_id: int) -> Conversation:
     conv = Conversation(user_id=user_id, title="取消测试")
     session.add(conv)
