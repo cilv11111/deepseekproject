@@ -1,5 +1,7 @@
 """Pydantic 请求/响应模型。"""
 
+from datetime import datetime
+
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
@@ -37,3 +39,25 @@ class UserOut(BaseModel):
     id: int
     email: str
     display_name: str
+
+
+class MessageOut(BaseModel):
+    id: int
+    role: str
+    content: str
+    model: str | None
+    web_search: bool
+    is_complete: bool
+    created_at: datetime
+
+
+class ConversationOut(BaseModel):
+    id: int
+    title: str
+    updated_at: datetime
+
+
+class ConversationDetailOut(BaseModel):
+    id: int
+    title: str
+    messages: list[MessageOut]

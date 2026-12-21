@@ -89,3 +89,19 @@ async def create_user(session: AsyncSession, email: str = "a@b.c", display_name:
     await session.commit()
     await session.refresh(user)
     return user
+
+
+def login_as(client: httpx.AsyncClient, user: User) -> None:
+    """把该用户的 JWT 写进客户端 cookie，模拟已登录。"""
+    from app.services.auth import create_access_token
+
+    token, _ = create_access_token(user.id)
+    client.cookies.set("access_token", token)
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def auth_user(client, session) -> User:
+    """建一个用户并在 client 上登录；返回该 User。"""
+    user = await create_user(session, email="auth@example.com", display_name="主用户")
+    login_as(client, user)
+    return user
