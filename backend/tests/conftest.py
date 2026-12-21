@@ -88,6 +88,25 @@ async def raw_client() -> AsyncIterator[httpx.AsyncClient]:
         yield c
 
 
+@pytest_asyncio.fixture(loop_scope="session")
+async def second_client(session, session_factory, redis) -> AsyncIterator[httpx.AsyncClient]:
+    """第二个独立客户端（自带 cookie jar），模拟另一个未登录的用户。"""
+    async def override_get_session():
+        yield session
+
+    app.dependency_overrides[get_session] = override_get_session
+    app.dependency_overrides[get_session_factory] = lambda: session_factory
+    app.dependency_overrides[get_redis] = lambda: redis
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport,
+        base_url="http://test",
+        headers={"Origin": settings.app_origin},
+    ) as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
 async def create_user(session: AsyncSession, email: str = "a@b.c", display_name: str = "A") -> User:
     user = User(email=email, password_hash="x", display_name=display_name)
     session.add(user)

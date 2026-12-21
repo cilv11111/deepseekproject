@@ -4,7 +4,7 @@ from fastapi import FastAPI
 
 from app.deps import close_redis, init_redis
 from app.middleware import OriginGuardMiddleware
-from app.routers import auth, chat, conversations, quota
+from app.routers import auth, chat, conversations, invites, quota
 
 
 @asynccontextmanager
@@ -23,6 +23,7 @@ app.include_router(auth.router)
 app.include_router(quota.router)
 app.include_router(conversations.router)
 app.include_router(chat.router)
+app.include_router(invites.router)
 
 
 @app.get("/api/health")
