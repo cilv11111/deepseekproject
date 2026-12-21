@@ -1,16 +1,17 @@
 name: deploy
 
-# 三条触发路径：
-#   1. PR 到 main —— 只构建验证（CI），不推镜像、不部署。
-#      理由：PR 里的代码尚未合并，上线它等于让生产跑未批准的代码。
-#   2. push 到 main —— 构建 + 推镜像 + 部署（CD）。
+# 触发与行为：
+#   1. 推任何分支 —— 构建 + 跑前后端测试（CI），不推镜像、不部署。
+#      这样 push 到 feature 分支就能看到测试结果，合并前就知道能不能过。
+#   2. PR 到 main —— 同上的 CI 验证（读的是 main 上的本文件）。
+#   3. push 到 main —— 构建 + 测试 + 推镜像 + 部署（CD）。
 #      注意：会重启生产容器，正在进行的聊天连接中断约 10-20 秒。
-#   3. 手工触发 —— 指定标签重跑，或部署特定版本。
+#   4. 手工触发 —— 指定标签重跑，或部署特定版本。
 
 on:
-  pull_request:
-    branches: [main]
+  # 所有分支的 push 都跑 CI（构建 + 测试），只有 main 会继续到部署
   push:
+  pull_request:
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -103,7 +104,8 @@ jobs:
   # 只有 push main 或手工触发才推送镜像并部署
   deploy:
     needs: build
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    # 只有推到 main 或手工触发才部署；其他分支的 push 到此为止（只做 CI）
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
