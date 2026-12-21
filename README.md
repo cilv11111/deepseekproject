@@ -160,7 +160,7 @@ scp deploy/.env root@<公网IP>:/opt/ai-chat/.env
 ssh root@<公网IP> 'chmod 600 /opt/ai-chat/.env'
 
 # 2. 在 GitHub 构建并推送镜像
-#    仓库 → Actions → deploy → Run workflow → tag 填 latest
+#    合并 PR 到 main 会自动触发；也可在 Actions 页面手工 Run workflow
 
 # 3. 在服务器初始化
 ssh root@<公网IP> 'cd /opt/ai-chat && bash bootstrap.sh'
@@ -168,11 +168,19 @@ ssh root@<公网IP> 'cd /opt/ai-chat && bash bootstrap.sh'
 
 `bootstrap.sh` 幂等，重复执行不会重复安装。它会：装 Docker、建 2G swap、拉镜像、启动、等待就绪。
 
-### 日常部署
+### 日常部署：三条触发路径
 
-仓库 → Actions → `deploy` → **Run workflow** → 输入镜像标签（如 `v1.2`，默认 `latest`）。
+| 触发 | 做什么 | 是否上线 |
+|---|---|---|
+| **PR 到 main** | 构建前后端镜像 + 跑后端/前端测试（MySQL、Redis 由 CI 临时启动） | **否**，只验证 |
+| **push 到 main**（合并 PR） | 构建 → 推 ACR → SSH 部署 | **是** |
+| **手工 Run workflow** | 同 push main，可指定标签 | 是 |
 
-流程：构建前后端镜像 → 推 ACR → SSH 到服务器改写 `IMAGE_TAG` → `docker compose pull` → `alembic upgrade head` → `up -d`。
+PR 只验证不部署，因为 PR 里的代码尚未合并，上线它等于让生产跑未批准的代码。
+
+**代价**：每次合并到 main 都会重启生产容器，正在进行的聊天连接中断约 10–20 秒。若这个不可接受，需要给后端加优雅重启（当前未做）。
+
+流程细节：构建镜像并推 ACR → SSH 改写服务器 `.env` 的 `IMAGE_TAG` → `docker compose pull` → `alembic upgrade head` → `up -d`。
 
 迁移失败时脚本以 `set -e` 中止，不会带着旧表结构重启。
 
