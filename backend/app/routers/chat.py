@@ -234,6 +234,8 @@ async def send_message(
         )
     ).all()
     context = _context_from_rows(list(reversed(rows)))
+    # 注入当前日期与联网指令：模型没有可靠的「今天」概念，不注入会编错日期
+    context = llm_service.build_messages(context, now)
 
     return StreamingResponse(
         _reply_stream(
