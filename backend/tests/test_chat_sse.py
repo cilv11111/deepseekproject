@@ -300,10 +300,12 @@ async def test_context_limited_to_20(chat_client, fake_llm, session, redis, auth
     await _send(chat_client, conv["id"], "新问题")
 
     messages = fake_llm["captured"]["messages"]
-    assert len(messages) == 20  # 上限 20（含本条）
+    # 上限 20 条历史（含本条），外加注入的 system 提示
+    assert len(messages) == 21
+    assert messages[0]["role"] == "system"
     assert messages[-1] == {"role": "user", "content": "新问题"}
     # 取的是最近 20 条：最老的几条已被丢弃
-    assert all(not m["content"].startswith("历史0") for m in messages[:1])
+    assert all(not m["content"].startswith("历史0") for m in messages[1:2])
 
 
 async def test_context_includes_all_when_short(chat_client, fake_llm, session, auth_user):
@@ -318,7 +320,10 @@ async def test_context_includes_all_when_short(chat_client, fake_llm, session, a
     await _send(chat_client, conv["id"], "新问题")
 
     messages = fake_llm["captured"]["messages"]
-    assert messages == [
+    # 首条是注入的系统提示（含当前日期与联网指令），其后才是历史
+    assert messages[0]["role"] == "system"
+    assert "北京时间" in messages[0]["content"]
+    assert messages[1:] == [
         {"role": "user", "content": "历史A"},
         {"role": "assistant", "content": "历史B"},
         {"role": "user", "content": "新问题"},
