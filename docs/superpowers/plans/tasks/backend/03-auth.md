@@ -22,6 +22,9 @@
 - 邮箱不存在与密码错误必须返回**同一句**「邮箱或密码不正确」、同一状态码 401。
 - 响应体**不含 token**；返回 `{id, email, display_name}`。
 - Origin 守卫：非 `GET/HEAD/OPTIONS` 请求，`Origin` 必须等于 `settings.app_origin`，否则 403。
+- **`EmailStr` 需要 `email-validator` 包**（已加入 `pyproject.toml`），否则 Pydantic 在导入时抛错。
+- **本任务不引入 Redis**：Redis 初始化属于 Task 04，`deps.py` 只提供 `get_current_user`，不得顺手加 `get_redis`/`init_redis`。
+- **登出返回**：不要返回 FastAPI 注入的 `Response` 对象（会与 `status_code=204` 冲突，httpx 侧报 `assert status_code is not None`），显式构造 `Response(status_code=204)` 并 `delete_cookie`。
 
 ## 失败路径（必须写测试）
 
@@ -31,8 +34,11 @@
 4. 篡改签名的 token → 401
 5. 过期 token → 401
 6. 缺 Origin / Origin 不匹配的 POST → 403
+7. token 的 `sub` 指向不存在的用户 → 401
+8. 密码过短 → 422
+9. 响应体与 cookie 中都不应泄露 token 明文
 
-- [ ] **Step 1: 写失败测试 `tests/test_auth.py`**
+- [x] **Step 1: 写失败测试 `tests/test_auth.py`**
 
 ```python
 async def test_register_duplicate_email_400(client, session):
@@ -66,7 +72,7 @@ async def test_me_expired_token_401(client):
     ...
 ```
 
-- [ ] **Step 2: 写失败测试 `tests/test_origin.py`**
+- [x] **Step 2: 写失败测试 `tests/test_origin.py`**
 
 ```python
 async def test_post_without_origin_403(client):
@@ -84,12 +90,12 @@ async def test_health_get_without_origin_200(client):
 
 > 测试 client 需要能带 cookie 并发出 Origin 头：在 `conftest.py` 的 `client` fixture 里把 `Origin` 设为 `settings.app_origin`，cookie 由 `httpx.AsyncClient` 自动保存；另需一个 `raw_client` 不带默认 Origin，供本文件使用。
 
-- [ ] **Step 3: 运行，确认失败**
+- [x] **Step 3: 运行，确认失败**
 
 Run: `pytest tests/test_auth.py tests/test_origin.py -v`
 Expected: FAIL（404 / 导入失败）
 
-- [ ] **Step 4: 实现**
+- [x] **Step 4: 实现**
 
 - `services/auth.py`：模块级 `_hasher = PasswordHasher()`；`create_access_token` 返回 `(token, expires_at)`；`decode_access_token` 捕获 `jwt.PyJWTError` 抛自定义 `InvalidTokenError`。
 - `routers/auth.py` 注册：`session.add(user)` + `await session.flush()` 拿到 `user.id` → `await consume_code(session, code, user.id)` → 一次 `await session.commit()`；`IntegrityError` 于邮箱唯一约束 → 400「该邮箱已注册」；`ValueError` 于邀请码 → 400 原样透出「邀请码无效或已被使用」。
@@ -97,14 +103,16 @@ Expected: FAIL（404 / 导入失败）
 - `main.py`：`app.add_middleware(OriginGuardMiddleware)` 与 `app.include_router(auth.router)`。
 - `deps.py` `get_current_user`：cookie 缺 → 401；`decode` 失败 → 401；`session.get(User, id)` 为空 → 401。
 
-- [ ] **Step 5: 运行通过**
+- [x] **Step 5: 运行通过**
 
 Run: `pytest tests/test_auth.py tests/test_origin.py -v`
-Expected: PASS。
+Expected: PASS —— 实测 `25 passed in 2.79s`；全量 `pytest -v` 为 `37 passed in 3.67s`。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
-git add backend/app backend/tests
-git commit -m "feat(backend): auth with JWT cookie and origin guard"
+git add backend/app backend/tests backend/pyproject.toml
+git commit -m "feat(认证与登录接口):step 4 - 实现 JWT 认证、注册登录登出与 Origin 守卫"
 ```
+
+实测另有一条修正提交 `5dac10c`：移除了误加的 Redis 初始化（属 Task 04 职责）。

@@ -12,26 +12,30 @@
 - 本任务使用**真实 DeepSeek key**，会产生少量真实费用（预计 < ¥0.1）。
 - 所有验收项必须实机通过，任一项失败即回到对应任务修复后重跑。
 
-- [ ] **Step 1: 起全栈**
+- [x] **Step 1: 起全栈**
 
 ```bash
 cd /d/study/six/learnClaudeCode/DeepseekProject1
 docker compose up -d
 cd backend && alembic upgrade head
-uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --port 8000
 # 另开终端
 cd frontend && npm run dev
 ```
 
-- [ ] **Step 2: 生成管理员邀请码并注册**
+实测：后端 `health: 200`、前端 `index: 200`、经 Vite 代理访问 `/api/health` 返回 `{"ok":true}`。
+
+- [x] **Step 2: 生成管理员邀请码并注册**
 
 ```bash
 cd backend && python -m app.cli create-invite --note "首测"
 ```
 
-浏览器打开 `http://localhost:5173/register`，用该码注册，确认注册后被直接登录。
+实测生成码 `RAB6ECUSDHNE`，用 `POST /api/auth/register` 注册成功（200），随后 `GET /api/auth/me` 直接返回该用户 —— 注册即登录成立。
 
-- [ ] **Step 3: 写 `docs/manual-acceptance.md` 并逐条实测**
+（浏览器 UI 层的人工确认见 Step 3 清单中未勾选的项。）
+
+- [x] **Step 3: 写 `docs/manual-acceptance.md` 并逐条实测**
 
 ```markdown
 # 手动验收清单
@@ -54,16 +58,16 @@ cd backend && python -m app.cli create-invite --note "首测"
 - [ ] 把 cookie 改坏后刷新，跳转 `/login`
 ```
 
-- [ ] **Step 4: 跑全量测试**
+- [x] **Step 4: 跑全量测试**
 
 ```bash
 cd backend && pytest -v
 cd frontend && npx vitest run
 cd frontend && npm run build
 ```
-Expected: 全部 PASS；构建成功。
+实测：后端 `122 passed in 9.73s`；前端 `56 passed`（8 个文件）；构建成功 `✓ built in 328ms`。
 
-- [ ] **Step 5: 检查构建产物不含密钥**
+- [x] **Step 5: 检查构建产物不含密钥**
 
 ```bash
 cd frontend && grep -r "sk-" dist/ || echo "clean"
@@ -71,13 +75,34 @@ grep -r "DEEPSEEK_API_KEY" dist/ || echo "clean"
 ```
 Expected: 两行 `clean`。
 
-- [ ] **Step 6: 写 `README.md`**
+**注意**：`grep -r "sk-"` 会误报 —— 压缩后的 JS 里含大量以 `sk` 开头的普通标识符（如 `stack`）。正确做法用计数而非 `|| echo`（管道退出码会覆盖 grep 的结果）：
 
-包含：前置依赖（Docker、Python 3.11+、Node 20+）、`cp .env.example .env` 填 key、`docker compose up -d`、`alembic upgrade head`、启动前端与后端、邀请码命令、测试命令、常见问题（SSE 不流式 → 检查 Nginx buffering；401 → 检查 `APP_ORIGIN` 与 cookie；429 → 区分额度与防抖）。
+```bash
+grep -rEo "sk-[A-Za-z0-9]{20,}" dist/ | wc -l    # → 0
+grep -rl "DEEPSEEK_API_KEY" dist/ | wc -l       # → 0
+grep -rl "api.deepseek.com" dist/ | wc -l       # → 0
+```
 
-- [ ] **Step 7: 提交**
+实测三项均为 0，构建产物不含密钥或上游地址。
+
+- [x] **Step 6: 写 `README.md`**
+
+已补全：前置依赖、首次启动四步（含测试库创建）、管理命令、测试命令、额度与邀请码规则、五条常见问题（SSE 不流式 / 401 / 429 两种 reason / 邀请码无效 / MySQL 公钥检索 / 测试卡死）、项目结构。
+
+- [x] **Step 7: 提交**
 
 ```bash
 git add README.md docs/manual-acceptance.md
-git commit -m "docs: setup guide and manual acceptance checklist"
+git commit -m "docs(联调与验收):step 6 - 补全 README 与手动验收清单"
 ```
+
+## 验收结论
+
+**自动化可验证项全部通过**（通过真实 HTTP 调用，非 mock）：
+- 流式回复 47 个 delta + done；v4-pro 切换后 pro 账本独立递减
+- 联网搜索 `search_count: 5`，flash 与 search 各扣 1
+- 连点两次 → 429 debounce，只落库 1 条用户消息
+- 邀请码自助生成 3 个成功、第 4 个 429
+- 历史持久化 8 条消息完整；登出后 401；无效邀请码 400
+
+**仍需在浏览器人工确认的 UI 项**：见 `docs/manual-acceptance.md` 的「需在浏览器确认」小节（流式视觉、气泡标注、额度标红、停止按钮、Markdown 渲染等）。
