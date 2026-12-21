@@ -1,22 +1,124 @@
 name: deploy
 
+# 三条触发路径：
+#   1. PR 到 main —— 只构建验证（CI），不推镜像、不部署。
+#      理由：PR 里的代码尚未合并，上线它等于让生产跑未批准的代码。
+#   2. push 到 main —— 构建 + 推镜像 + 部署（CD）。
+#      注意：会重启生产容器，正在进行的聊天连接中断约 10-20 秒。
+#   3. 手工触发 —— 指定标签重跑，或部署特定版本。
+
 on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       tag:
-        description: "镜像标签（如 v1、v1.1；默认 latest）"
-        required: true
-        default: "latest"
+        description: "镜像标签（手动触发时使用；留空则用本次 commit sha）"
+        required: false
+        default: ""
 
 env:
   REGISTRY: ${{ secrets.ACR_REGISTRY }}
   NAMESPACE: ${{ secrets.ACR_NAMESPACE }}
 
 jobs:
-  build-and-push:
+  # PR 与 push 共用的构建验证。PR 时只构建不推送（push: false），
+  # 因此不需要 ACR 凭据，fork 来的 PR 也不会失败。
+  build:
+    runs-on: ubuntu-latest
+    services:
+      # 后端测试需要真实 MySQL 与 Redis（项目测试不依赖 SQLite 替身）
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: chat_test
+          MYSQL_ROOT_PASSWORD: root
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -uroot -proot"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+      redis:
+        image: redis:7.4
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set image tag
+        id: tag
+        env:
+          # inputs.tag 只在 workflow_dispatch 时存在；用 env 传递避免表达式报错
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            echo "value=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: false
+          tags: local/ai-chat/backend:${{ steps.tag.outputs.value }}
+
+      - name: Build frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./frontend/Dockerfile
+          push: false
+          tags: local/ai-chat/frontend:${{ steps.tag.outputs.value }}
+
+      # 跑测试，把「代码是否可用」挡在合并前。失败即阻断（不设 continue-on-error）。
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Backend tests
+        working-directory: ./backend
+        env:
+          # 测试库：conftest 自己 create_all 建表，不需要预先跑 alembic
+          DATABASE_URL: mysql+asyncmy://root:root@localhost:3306/chat_test
+          TEST_DATABASE_URL: mysql+asyncmy://root:root@localhost:3306/chat_test
+          REDIS_URL: redis://localhost:6379/0
+          JWT_SECRET: ci-test-secret-at-least-32-bytes-long
+          DEEPSEEK_API_KEY: ""
+        run: |
+          pip install -e ".[dev]"
+          pytest -q
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Frontend tests
+        working-directory: ./frontend
+        run: |
+          npm ci
+          npx vitest run
+
+  # 只有 push main 或手工触发才推送镜像并部署
+  deploy:
+    needs: build
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Set image tag
+        id: tag
+        env:
+          # inputs.tag 只在 workflow_dispatch 时存在；用 env 传递避免表达式报错
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            echo "value=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Login ACR
         uses: docker/login-action@v3
@@ -25,30 +127,25 @@ jobs:
           username: ${{ secrets.ACR_USERNAME }}
           password: ${{ secrets.ACR_PASSWORD }}
 
-      - name: Build & push backend
+      - name: Push backend
         uses: docker/build-push-action@v6
         with:
           context: ./backend
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.NAMESPACE }}/backend:${{ inputs.tag }}
-            ${{ env.REGISTRY }}/${{ env.NAMESPACE }}/backend:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.NAMESPACE }}/backend:${{ steps.tag.outputs.value }}
+            ${{ env.REGISTRY }}/${{ env.NAMESPACE }}/backend:latest
 
-      # 前端构建上下文是仓库根（需要 deploy/nginx.conf）
-      - name: Build & push frontend
+      - name: Push frontend
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./frontend/Dockerfile
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.NAMESPACE }}/frontend:${{ inputs.tag }}
-            ${{ env.REGISTRY }}/${{ env.NAMESPACE }}/frontend:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.NAMESPACE }}/frontend:${{ steps.tag.outputs.value }}
+            ${{ env.REGISTRY }}/${{ env.NAMESPACE }}/frontend:latest
 
-  deploy:
-    needs: build-and-push
-    runs-on: ubuntu-latest
-    steps:
       - name: SSH deploy to ECS
         uses: appleboy/ssh-action@v1
         with:
@@ -58,11 +155,11 @@ jobs:
           script: |
             set -e
             cd /opt/ai-chat
-            # 写入本次标签，保证「输入的 tag」= 「实际部署的 tag」，回滚才有意义
+            # 写入本次标签，保证「构建的 tag」= 「部署的 tag」，回滚才有意义
             if grep -q '^IMAGE_TAG=' .env; then
-              sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=${{ inputs.tag }}/" .env
+              sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=${{ steps.tag.outputs.value }}/" .env
             else
-              echo "IMAGE_TAG=${{ inputs.tag }}" >> .env
+              echo "IMAGE_TAG=${{ steps.tag.outputs.value }}" >> .env
             fi
             docker compose pull
             # 迁移失败会因 set -e 中止，不会带着旧表结构重启
