@@ -135,10 +135,14 @@ async def _reply_stream(
 ) -> AsyncIterator[str]:
     """SSE 生成器。
 
-    三种结局：
+    四种结局：
     - 正常完成 → 发 done（含 usage 与三本额度快照），assistant 消息 is_complete=True
     - 上游报错 / 收到 error 事件 → 发 error，已收内容按 is_complete=False 入库
-    - 客户端断开（CancelledError）→ 同样按 is_complete=False 入库，然后重抛
+    - 客户端断开（CancelledError，任务被 cancel）→ is_complete=False，重抛
+    - 客户端断开（GeneratorExit，生成器被 aclose）→ is_complete=False，重抛
+
+    注意：GeneratorExit 继承自 BaseException，`except Exception` 捕不到它，
+    必须单独处理，否则用户点「停止」后消息会被误存为「已完成」。
     """
     parts: list[str] = []
     usage: dict | None = None
@@ -157,23 +161,40 @@ async def _reply_stream(
                 outcome = "error"
                 yield _sse("error", {"message": event["message"]})
                 break
-    except asyncio.CancelledError:
-        # 客户端断开：已收内容照样入库，然后必须重抛，不能吞
+    except (asyncio.CancelledError, GeneratorExit):
+        # 客户端断开：已收内容按「中断」入库，然后必须重抛，不能吞。
+        #
+        # 关键：任务已处于「取消中」状态，此时 finally 里的普通 await 会立即
+        # 再次抛出取消异常，落库等于没做。必须用 shield 把落库包在独立任务里，
+        # 让它不受本次取消影响，并在重抛前等待它完成。
         outcome = "cancelled"
+        await asyncio.shield(
+            _persist_reply(
+                session_factory,
+                conv_id=conv_id,
+                user_id=user_id,
+                model=model,
+                content="".join(parts),
+                usage=usage,
+                is_complete=False,
+            )
+        )
         raise
     except Exception:  # noqa: BLE001 - 上游异常统一转成固定文案
         outcome = "error"
         yield _sse("error", {"message": llm_service.GENERIC_ERROR_MESSAGE})
     finally:
-        await _persist_reply(
-            session_factory,
-            conv_id=conv_id,
-            user_id=user_id,
-            model=model,
-            content="".join(parts),
-            usage=usage,
-            is_complete=(outcome == "success"),
-        )
+        # 正常结束与上游报错走这里；取消路径已在上面处理过
+        if outcome != "cancelled":
+            await _persist_reply(
+                session_factory,
+                conv_id=conv_id,
+                user_id=user_id,
+                model=model,
+                content="".join(parts),
+                usage=usage,
+                is_complete=(outcome == "success"),
+            )
 
     if outcome != "success":
         return

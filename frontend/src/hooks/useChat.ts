@@ -56,6 +56,8 @@ export function useChat({ conversationId, onStreamFinished }: Options) {
 
       setError(null);
       stoppedRef.current = false;
+      // 发送瞬间就进入 1 秒防抖：后端也有 Redis 锁，前端是体验层
+      startDebounce();
       setStreaming({
         active: true,
         text: "",
@@ -103,8 +105,6 @@ export function useChat({ conversationId, onStreamFinished }: Options) {
         onStreamFinished?.();
       } finally {
         controllerRef.current = null;
-        // 流正常结束或失败都进入 1 秒防抖；用户主动停止不设防抖
-        if (!controller.signal.aborted) startDebounce();
       }
     },
     [conversationId, canSend, onStreamFinished, startDebounce],

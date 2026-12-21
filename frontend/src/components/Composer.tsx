@@ -124,8 +124,10 @@ export default function Composer({ onSend, onStop, busy, canSend, disabled = fal
           )}
         </div>
 
-        {!canSend && !busy && (
-          <p className="mt-1 text-[11px] text-zinc-400">稍等一下，1 秒内只能发送一条</p>
+        {!canSend && (
+          <p className="mt-1 text-[11px] text-zinc-400">
+            {busy ? "生成中，可点「停止」中断" : "稍等一下，1 秒内只能发送一条"}
+          </p>
         )}
       </div>
     </div>
