@@ -20,8 +20,10 @@
 - 登录请求必须跳过 401 跳转。
 - 401 并发时只触发一次处理。
 - Tailwind v4：`@import "tailwindcss";` + `@tailwindcss/vite` 插件。
+- **实际版本高于计划**（Vite 模板在 2026-12 已是新版）：React 19、React Router 7、Vite 8、TypeScript 7、Vitest 5。`react-router-dom` v7 仍导出 `Routes`/`Route`/`Navigate`/`BrowserRouter`，用法与 v6 一致；如遇 API 差异以实际版本为准。
+- **`normalizeError` 还要处理 401 与 422**：401 → `code="UNAUTHORIZED"`；422 的 `detail` 是 Pydantic 校验错误数组，需取第一条 `msg`，不能直接当字符串用。
 
-- [ ] **Step 1: 建项目与装依赖**
+- [x] **Step 1: 建项目与装依赖**
 
 ```bash
 cd /d/study/six/learnClaudeCode/DeepseekProject1
@@ -29,10 +31,12 @@ npm create vite@latest frontend -- --template react-ts
 cd frontend
 npm install
 npm install axios react-router-dom react-markdown remark-gfm rehype-highlight
-npm install -D tailwindcss @tailwindcss/vite vitest @testing-library/react @testing-library/jest-dom jsdom
+npm install -D tailwindcss @tailwindcss/vite vitest @testing-library/react @testing-library/jest-dom jsdom @testing-library/user-event
 ```
 
-- [ ] **Step 2: 改 `vite.config.ts`**
+实测安装了 React 19.3、Router 7.18、Vite 8.4、Vitest 5.1。另删除模板自带的 `README.md`、`.oxlintrc.json`、`public/icons.svg`、`src/App.css`、`src/index.css`、`src/assets/`，并去掉 `package.json` 里的 `lint` 脚本与 `oxlint` 依赖。
+
+- [x] **Step 2: 改 `vite.config.ts`**
 
 ```ts
 import { defineConfig } from "vite";
@@ -48,7 +52,7 @@ export default defineConfig({
 
 `src/styles.css` 首行 `@import "tailwindcss";`；`src/test-setup.ts` 引入 `@testing-library/jest-dom/vitest`；`package.json` 加 `"test": "vitest run"`。
 
-- [ ] **Step 3: 写失败测试 `src/api/client.test.ts`**
+- [x] **Step 3: 写失败测试 `src/api/client.test.ts`**
 
 ```ts
 import { describe, expect, it } from "vitest";
@@ -76,12 +80,12 @@ describe("normalizeError", () => {
 });
 ```
 
-- [ ] **Step 4: 运行，确认失败**
+- [x] **Step 4: 运行，确认失败**
 
 Run: `npx vitest run src/api/client.test.ts`
-Expected: FAIL（`normalizeError` 未定义）。
+Expected: FAIL（`normalizeError` 未定义）—— 实测模块解析失败。
 
-- [ ] **Step 5: 实现 `client.ts` 与 `auth.ts`**
+- [x] **Step 5: 实现 `client.ts` 与 `auth.ts`**
 
 `client.ts` 要点：
 
@@ -109,21 +113,26 @@ api.interceptors.response.use(
 
 `auth.ts`：`login` / `register` / `logout` / `me` 用 `api`；`login` 与 `register` 传 `{ headers: { "X-Skip-Auth-Redirect": "1" } }`。类型 `User = {id: number; email: string; display_name: string}`。
 
-- [ ] **Step 6: 实现 `AuthContext` 与 `App`**
+- [x] **Step 6: 实现 `AuthContext` 与 `App`**
 
 - `AuthProvider`：`useEffect` 调 `me()`；`me` 抛 401 则 `setUser(null)`；`loading` 期间不渲染受保护页。
 - 挂载时 `setUnauthorizedHandler(() => setUser(null))`。
 - `ProtectedRoute`：`loading` → 简单加载态；`!user` → `<Navigate to="/login" replace />`。
 - 路由：`/login`、`/register`、`/`（ChatPage 占位）、`/invites`（占位）。
 
-- [ ] **Step 7: 运行通过**
+- [x] **Step 7: 运行通过**
 
 Run: `npx vitest run src/api/client.test.ts`
-Expected: PASS。
+Expected: PASS —— 实测 `7 passed`（计划 3 个 + 401、debounce reason、未知错误兜底、422 数组 detail）。
 
-- [ ] **Step 8: 提交**
+另需验证构建与代理：
+- `npx tsc -b --noEmit` → 0 错误
+- `npm run build` → 成功，产物 CSS 中含 `text-zinc-400`（证明 Tailwind 生效）
+- 起后端 + `npm run dev`，`curl localhost:5173/api/health` → `{"ok":true}`（证明 Vite 代理可用）
+
+- [x] **Step 8: 提交**
 
 ```bash
-git add frontend
-git commit -m "feat(frontend): scaffold, axios client with normalized errors, auth context"
+git add -A frontend
+git commit -m "feat(前端基础框架与请求封装):step 5 - 搭建 Vite/React 骨架、axios 封装与登录态路由"
 ```
