@@ -1,12 +1,26 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
+from app.deps import close_redis, init_redis
 from app.middleware import OriginGuardMiddleware
-from app.routers import auth
+from app.routers import auth, quota
 
-app = FastAPI(title="AI Chat API")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.redis = init_redis()
+    try:
+        yield
+    finally:
+        await close_redis()
+
+
+app = FastAPI(title="AI Chat API", lifespan=lifespan)
 
 app.add_middleware(OriginGuardMiddleware)
 app.include_router(auth.router)
+app.include_router(quota.router)
 
 
 @app.get("/api/health")
