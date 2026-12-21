@@ -2,16 +2,13 @@
 
 全部完成后才能执行 `bootstrap.sh`。每项都写明「在哪操作、填什么」。
 
-## 1. 确认公网 IP 是固定的
+## 1. 记下公网 IP
 
 阿里云控制台 → ECS → 实例列表 → 点开你的实例 → 「配置信息」里的**公网 IP**。
 
-- 显示「固定公网 IP」或「弹性公网 IP (EIP)」 → 可以继续
-- 显示「按量付费」或没有固定 IP → **先绑定一个 EIP**（弹性公网 IP 页面 → 绑定实例）。
+**不需要绑定 EIP**：后端的 Origin 守卫已改为同 Host 比对，IP 变化后非 GET 请求会自动适配，不需要改配置。
 
-**为什么必须做**：`APP_ORIGIN` 写的是 `http://<公网IP>`，IP 一变，登录/发消息/注册全部 403。
-
-把 IP 记下来：`________________`
+把 IP 记下来：`________________`（实例重启后可能需要重新确认）
 
 ## 2. 安全组
 
@@ -24,7 +21,7 @@
 
 **不要**开放 3306、6379、8000。
 
-出方向：默认全放行即可（需要能访问 `api.deepseek.com:443` 与 `registry.cn-beijing.aliyuncs.com:443`）。
+出方向：默认全放行即可（需要能访问 `api.deepseek.com:443` 与 ACR 镜像域名 `:443`）。
 
 ## 3. 创建 ACR 个人版
 
@@ -34,7 +31,8 @@
 - 创建命名空间，例如 `ai-chat`
 - 在该命名空间下创建两个仓库：`backend`、`frontend`（类型选「私有」）
 - 在「访问凭证」页设置 Registry 登录密码，记下：
-  - 仓库地址（形如 `registry.cn-beijing.aliyuncs.com`）：`________________`
+  - **实例专属域名**（形如 `crpi-xxxxxxxx.cn-beijing.personal.cr.aliyuncs.com`）：
+    在「访问凭证」页的登录命令里能看到，**不是** `registry.cn-beijing.aliyuncs.com`：`________________`
   - 用户名：`________________`
   - 密码：`________________`
 
@@ -56,7 +54,7 @@ cp .env.production.example .env
 | `DATABASE_URL` | `mysql+asyncmy://app:<MYSQL_PASSWORD>@mysql:3306/chat` |
 | `MYSQL_ROOT_PASSWORD` | 强随机密码 |
 | `MYSQL_PASSWORD` | 强随机密码，与 DATABASE_URL 中一致 |
-| `APP_ORIGIN` | `http://<第1步的公网IP>`，**不带端口、不带结尾斜杠** |
+| `APP_ORIGIN` | **留空**（同 Host 比对已生效，不需要填） |
 | `JWT_SECRET` | `openssl rand -hex 32` 的输出 |
 | `IMAGE_TAG` | `latest` |
 
@@ -75,7 +73,7 @@ ssh root@<公网IP> 'chmod 600 /opt/ai-chat/.env'
 
 | 名称 | 值 |
 |---|---|
-| `ACR_REGISTRY` | `registry.cn-beijing.aliyuncs.com` |
+| `ACR_REGISTRY` | 实例专属域名，如 `crpi-js7pol7g4catmfqi.cn-beijing.personal.cr.aliyuncs.com` |
 | `ACR_NAMESPACE` | 命名空间 |
 | `ACR_USERNAME` | ACR 用户名 |
 | `ACR_PASSWORD` | ACR 密码 |
