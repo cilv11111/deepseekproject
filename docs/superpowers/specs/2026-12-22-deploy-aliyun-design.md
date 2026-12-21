@@ -44,7 +44,11 @@
 - 现有代码：后端 FastAPI（`app.main:app`）、前端 Vite 构建产物、MySQL 8.4、Redis 7.4。
 - 现有开发用 `docker-compose.yml` 保留不动，生产配置另起文件。
 
-**关键约束（来自现有代码）**：后端 `OriginGuardMiddleware` 对**所有非 GET 请求**校验 `Origin` 头必须等于 `APP_ORIGIN`，否则 403。上线后 `APP_ORIGIN` 必须是 `http://<公网IP>`（一字不差，含协议与端口规则）。
+**关键约束（来自现有代码）**：后端 `OriginGuardMiddleware` 对**所有非 GET 请求**校验来源，否则 403。
+
+**实现方式（2026-12-22 调整）**：改为**同 Host 比对** —— `Origin` 的主机名等于请求实际到达的 `Host` 即放行，忽略协议与端口。`APP_ORIGIN` 保留为**可选白名单**（Host 被代理/CDN 改写时兜底）。
+
+**为什么这样改**：实际 ECS 的公网 IP **非固定**（按量实例重启后可能变化）。若写死 `APP_ORIGIN`，IP 一变登录/注册/发消息全部 403，且报错只有「请求来源不被允许」。同 Host 比对下 IP 或域名变化都自动适配，安全性不变（CSRF 防护的实质就是「来源与本服务同源」）。
 
 ## 四、考虑的方案
 
@@ -153,7 +157,7 @@ FROM python:3.12-slim
 - 环境变量来自服务器上的 `.env`（`env_file`），不在 compose 里写死密码。
 - 健康检查：backend `/api/health`；mysql `mysqladmin ping`。
 
-**注意端口冲突**：`APP_ORIGIN` 是 `http://<公网IP>`（80 端口），不是带端口号的形式。
+**注意**：`APP_ORIGIN` 留空即可（同 Host 比对生效）；若要填写，用 `http://<公网IP>` 形式，不带端口。
 
 ## 八、数据库迁移
 
@@ -195,7 +199,7 @@ DEEPSEEK_API_KEY=...
 DEEPSEEK_BASE_URL=https://api.deepseek.com
 DATABASE_URL=mysql+asyncmy://app:<强密码>@mysql:3306/chat
 REDIS_URL=redis://redis:6379/0
-APP_ORIGIN=http://<公网IP>
+APP_ORIGIN=            # 可留空：同 Host 比对已生效；仅在 Host 被代理改写时才需要填
 DAILY_LIMIT_FLASH=80
 DAILY_LIMIT_PRO=50
 DAILY_LIMIT_SEARCH=30
@@ -309,15 +313,15 @@ jobs:
 
 ## 十五、风险与提醒
 
-### 15.1 公网 IP 必须固定（最高优先级）
+### 15.1 公网 IP 非固定（已通过同 Host 比对解决）
 
-`APP_ORIGIN=http://<公网IP>` 是 Origin 守卫的唯一依据。IP 一旦变化：
-- 登录、注册、发消息、生成邀请码**全部 403**
-- 报错只有「请求来源不被允许」，排查成本高
+实测 ECS 的公网 IP **不是固定公网 IP，也不是弹性公网 IP（EIP）** —— 按量实例停机再启动后 IP 可能变化。
 
-**处理**：部署前在 ECS 详情页确认公网 IP 类型。若不是「固定公网 IP」/「弹性公网 IP（EIP）」，先绑定 EIP。绑定后再写入 `.env`。
+**已做的处理**：把 `OriginGuardMiddleware` 改成同 Host 比对（见第三节），`APP_ORIGIN` 留空即可。IP 变化后无需改配置、无需重启，非 GET 请求自动适配。
 
-（我已把这一步列为 bootstrap 之前的人工前置步骤。）
+**仍然存在的风险**：IP 变化后你需要知道**新 IP** 才能访问。建议每次实例重启后在控制台确认一次；如果要彻底省心，随时可以绑 EIP。
+
+**没有采纳的方案**：绑定 EIP（固定 IP）。用户明确表示本项目为练习用途，不为固定 IP 付费；同 Host 比对已解决同一问题。
 
 ### 15.2 其他
 

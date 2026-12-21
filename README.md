@@ -119,7 +119,7 @@ docker compose exec mysql mysql -uroot -proot -e \
 Nginx 反代默认缓冲响应。需关闭 buffering：`proxy_buffering off`，并拉长 `proxy_read_timeout`（如 300s）。后端已发送 `X-Accel-Buffering: no`，但 Nginx 仍可能忽略。
 
 **请求返回 401**
-检查 `.env` 的 `APP_ORIGIN` 是否与浏览器实际地址一致（默认 `http://localhost:5173`）。cookie 是 `HttpOnly` 且校验 Origin，两者不一致会被 403/401 拦下。
+后端比对请求的 `Origin` 主机与 `Host` 是否一致。若访问地址与反向代理配置不一致（例如代理改写了 `Host`），需要把 `APP_ORIGIN` 显式设为实际访问地址。
 
 **返回 429，但不知道是哪种**
 响应体带 `reason` 字段：`"quota"` 是额度耗尽，`"debounce"` 是 1 秒内重复发送。前端已分别处理。
@@ -146,9 +146,9 @@ docker compose exec mysql mysql -uroot -proot -e "DROP DATABASE chat_test; CREAT
 
 ### 一次性准备
 
-按 `deploy/SETUP-CHECKLIST.md` 逐项完成（确认固定公网 IP、开安全组 22/80、建 ACR、准备 `.env`、配 GitHub Secrets、验证 SSH）。
+按 `deploy/SETUP-CHECKLIST.md` 逐项完成（记下公网 IP、开安全组 22/80、建 ACR、准备 `.env`、配 GitHub Secrets、验证 SSH）。
 
-**最关键一项**：`APP_ORIGIN` 必须等于 `http://<公网IP>`（不带端口、不带结尾斜杠）。写错的话登录、注册、发消息全部返回 403，报错只有「请求来源不被允许」。
+**`APP_ORIGIN` 留空即可**：Origin 守卫默认比对「Origin 主机 == 请求 Host」，公网 IP 变化（按量实例重启）或以后换域名都自动适配。只有在前面挂了会改写 `Host` 的代理/CDN 时，才需要把它显式设为实际访问地址。
 
 ### 首次部署
 
@@ -207,7 +207,7 @@ ssh root@<公网IP> 'cd /opt/ai-chat && docker compose exec mysql mysql -uroot -
 
 **流式回复变成一次性返回** → 检查 `deploy/nginx.conf` 里的 `proxy_buffering off` 与 `proxy_read_timeout 300s` 是否还在。
 
-**所有操作返回 403** → `APP_ORIGIN` 与实际访问地址不一致（协议、IP、端口、结尾斜杠有任何差异都会这样）。
+**所有操作返回 403** → 请求的 `Origin` 主机与后端看到的 `Host` 不一致。若前面有代理改写了 `Host`，把 `APP_ORIGIN` 设为实际访问地址即可。
 
 **MySQL 反复重启** → 2 GiB 内存被挤爆。检查 `deploy/mysql/my.cnf` 的调优参数与 compose 里的 `mem_limit` 是否被改过，以及 `swapon --show` 是否有 swap。
 

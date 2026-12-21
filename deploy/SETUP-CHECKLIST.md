@@ -2,16 +2,13 @@
 
 全部完成后才能执行 `bootstrap.sh`。每项都写明「在哪操作、填什么」。
 
-## 1. 确认公网 IP 是固定的
+## 1. 记下公网 IP
 
 阿里云控制台 → ECS → 实例列表 → 点开你的实例 → 「配置信息」里的**公网 IP**。
 
-- 显示「固定公网 IP」或「弹性公网 IP (EIP)」 → 可以继续
-- 显示「按量付费」或没有固定 IP → **先绑定一个 EIP**（弹性公网 IP 页面 → 绑定实例）。
+**不需要绑定 EIP**：后端的 Origin 守卫已改为同 Host 比对，IP 变化后非 GET 请求会自动适配，不需要改配置。
 
-**为什么必须做**：`APP_ORIGIN` 写的是 `http://<公网IP>`，IP 一变，登录/发消息/注册全部 403。
-
-把 IP 记下来：`________________`
+把 IP 记下来：`________________`（实例重启后可能需要重新确认）
 
 ## 2. 安全组
 
@@ -56,7 +53,7 @@ cp .env.production.example .env
 | `DATABASE_URL` | `mysql+asyncmy://app:<MYSQL_PASSWORD>@mysql:3306/chat` |
 | `MYSQL_ROOT_PASSWORD` | 强随机密码 |
 | `MYSQL_PASSWORD` | 强随机密码，与 DATABASE_URL 中一致 |
-| `APP_ORIGIN` | `http://<第1步的公网IP>`，**不带端口、不带结尾斜杠** |
+| `APP_ORIGIN` | **留空**（同 Host 比对已生效，不需要填） |
 | `JWT_SECRET` | `openssl rand -hex 32` 的输出 |
 | `IMAGE_TAG` | `latest` |
 
