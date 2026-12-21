@@ -21,7 +21,7 @@
 
 **不要**开放 3306、6379、8000。
 
-出方向：默认全放行即可（需要能访问 `api.deepseek.com:443` 与 `registry.cn-beijing.aliyuncs.com:443`）。
+出方向：默认全放行即可（需要能访问 `api.deepseek.com:443` 与 ACR 镜像域名 `:443`）。
 
 ## 3. 创建 ACR 个人版
 
@@ -31,7 +31,8 @@
 - 创建命名空间，例如 `ai-chat`
 - 在该命名空间下创建两个仓库：`backend`、`frontend`（类型选「私有」）
 - 在「访问凭证」页设置 Registry 登录密码，记下：
-  - 仓库地址（形如 `registry.cn-beijing.aliyuncs.com`）：`________________`
+  - **实例专属域名**（形如 `crpi-xxxxxxxx.cn-beijing.personal.cr.aliyuncs.com`）：
+    在「访问凭证」页的登录命令里能看到，**不是** `registry.cn-beijing.aliyuncs.com`：`________________`
   - 用户名：`________________`
   - 密码：`________________`
 
@@ -72,7 +73,7 @@ ssh root@<公网IP> 'chmod 600 /opt/ai-chat/.env'
 
 | 名称 | 值 |
 |---|---|
-| `ACR_REGISTRY` | `registry.cn-beijing.aliyuncs.com` |
+| `ACR_REGISTRY` | 实例专属域名，如 `crpi-js7pol7g4catmfqi.cn-beijing.personal.cr.aliyuncs.com` |
 | `ACR_NAMESPACE` | 命名空间 |
 | `ACR_USERNAME` | ACR 用户名 |
 | `ACR_PASSWORD` | ACR 密码 |

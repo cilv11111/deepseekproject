@@ -184,7 +184,7 @@ FROM python:3.12-slim
 
 出方向：默认全放行，需确认能访问：
 - `api.deepseek.com:443`（模型调用）
-- `registry.cn-beijing.aliyuncs.com:443`（拉镜像）
+- ACR 实例专属域名 `:443`（拉镜像；形如 `crpi-<id>.cn-beijing.personal.cr.aliyuncs.com`，不是 `registry.cn-beijing.aliyuncs.com`）
 
 **不开放** 3306、6379、8000。
 
@@ -245,7 +245,7 @@ jobs:
 需要的 GitHub Secrets：
 | 名称 | 内容 |
 |---|---|
-| `ACR_REGISTRY` | `registry.cn-beijing.aliyuncs.com` |
+| `ACR_REGISTRY` | 实例专属域名，如 `crpi-js7pol7g4catmfqi.cn-beijing.personal.cr.aliyuncs.com` |
 | `ACR_NAMESPACE` | ACR 命名空间 |
 | `ACR_USERNAME` / `ACR_PASSWORD` | ACR 访问凭证 |
 | `ECS_HOST` | 公网 IP |
