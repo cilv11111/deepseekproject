@@ -61,3 +61,14 @@ class ConversationDetailOut(BaseModel):
     id: int
     title: str
     messages: list[MessageOut]
+
+
+class InviteOut(BaseModel):
+    code: str
+    used_by_display_name: str | None
+    used_at: datetime | None
+    created_at: datetime
+
+
+class InviteCreateOut(BaseModel):
+    code: str
