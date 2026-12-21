@@ -21,48 +21,41 @@
 - 剩余为 0 的那一行用红色（`text-red-500`）。
 - 删除当前会话后自动选中列表中下一个；无则清空主区。
 - 侧栏底部「邀请朋友」链接到 `/invites`。
+- **嵌套 `button` 是非法 HTML**：对话项不能写成「外层 button 里再放一个删除 button」。正确做法是外层 `<li>` 承担高亮样式，内层两个并列 button（一个选中、一个删除，删除按钮 `aria-label="删除 {title}"`）。测试断言高亮时要看 `li` 的 className。
+- **额度组件显示 `remaining/limit`，不是 `used/limit`**：用户关心的是还剩多少。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
-```tsx
-// QuotaWidget.test.tsx
-it("渲染三行并标红用尽项", () => {
-  render(<QuotaWidget quota={{ flash: {limit:80, used:80, remaining:0},
-                                pro: {limit:50, used:3, remaining:47},
-                                search: {limit:30, used:0, remaining:30} }} onRefresh={()=>{}} />);
-  expect(screen.getByText("Flash")).toBeInTheDocument();
-  const flashRow = screen.getByText("0/80").closest("div");
-  expect(flashRow?.className).toMatch(/text-red/);
-});
+实测 13 个测试：`QuotaWidget` 6 个（三标签、用尽标红、未用尽不红、显示 remaining/limit、null 加载态、刷新回调）；`Sidebar` 7 个（渲染列表、当前项高亮、选中回调、删除不触发选中、新建回调、邀请链接、空状态）。
 
-// Sidebar.test.tsx
-it("点击删除触发 onDelete 且不触发 onSelect", async () => { ... });
-```
-
-- [ ] **Step 2: 运行，确认失败**
+- [x] **Step 2: 运行，确认失败**
 
 Run: `npx vitest run src/components`
-Expected: FAIL。
+Expected: FAIL（组件不存在）—— 实测 2 个测试文件均失败。
 
-- [ ] **Step 3: 实现 API 模块**
+- [x] **Step 3: 实现 API 模块**
 
 四个函数都用 `api` 实例，`.then(r => r.data)`；`deleteConversation` 为 `api.delete(...).then(() => undefined)`。
 
-- [ ] **Step 4: 实现组件与 `ChatPage`**
+- [x] **Step 4: 实现组件与 `ChatPage`**
 
-- `QuotaWidget`：三行网格；`{used}/{limit}` 文本；`remaining === 0` 加红。
-- `Sidebar`：顶部「新建对话」按钮；下接额度组件；再下为列表（每项 hover 显示删除按钮，`stopPropagation` 防止同时触发选中）；底部「邀请朋友」。
-- `ChatPage`：启动时并行拉 `listConversations()` 与 `getQuota()`；选中项变化时 `getConversation(id)`；新建后插入列表头并选中。
+- `QuotaWidget`：三行网格；`{remaining}/{limit}` 文本；`remaining === 0` 加红。
+- `Sidebar`：顶部「新建对话」按钮；下接额度组件；再下为列表（`li` 高亮，内层两个并列按钮，删除按钮 `stopPropagation` 不需要因为有并列按钮）；底部「邀请朋友」。
+- `ChatPage`：启动时并行拉 `listConversations()` 与 `getQuota()`；选中项变化时 `getConversation(id)`；新建后插入列表头并选中；删除当前对话后自动切到下一个。
 - `ChatLayout`：左固定宽侧栏 + 右侧主区（消息区占位、输入区占位，Task 12 填充）。
 
-- [ ] **Step 5: 运行通过**
+- [x] **Step 5: 运行通过**
 
 Run: `npx vitest run src/components`
-Expected: PASS。
+Expected: PASS —— 实测 `13 passed`；全量 `30 passed`；`tsc -b --noEmit` 0 错误；`npm run build` 成功。
 
-- [ ] **Step 6: 提交**
+**真实 HTTP 端到端验证**：
+- 额度接口返回 `{flash:{limit:80,used:0,remaining:80}, pro:…, search:…}`，与 `QuotaResponse` 类型完全匹配
+- 新建对话 → `{id:1,title:"新对话",updated_at:…}`，列表接口返回同形状
+
+- [x] **Step 6: 提交**
 
 ```bash
 git add frontend/src
-git commit -m "feat(frontend): sidebar, conversation list and quota widget"
+git commit -m "feat(聊天页布局与额度展示):step 4 - 实现侧栏、额度组件与对话列表加载"
 ```
