@@ -29,6 +29,8 @@
 - **流式落库走可注入的 session factory**：`db.py` 提供 `get_session_factory()`，`chat.py` 以依赖注入接收；测试用 `app.dependency_overrides` 指向测试库 factory。否则流式写入会落到真实 `chat` 库。
 - **`_reply_stream` 的 try 必须同时捕获 `CancelledError`（重抛）与普通 `Exception`（转 error 事件）**：上游异常可能直接冒出生成器函数，而不在 `stream_completion` 内部被捕获。
 - **测试读落库结果前必须 `await session.rollback()`**：流式落库用独立 session，而测试 session 处于 MySQL REPEATABLE READ 旧快照，不退出事务看不到新行；rollback 会让 ORM 对象过期，需先存下 `user_id` 等值。
+- **`search_count` 必须从 `usage.model_extra` 读**（真实调用踩到的坑）：DeepSeek 的 `server_tool_use` 是 OpenAI 规范之外的扩展字段，`openai` SDK 的 `CompletionUsage` 模型字段里没有它，Pydantic 会把它塞进 `model_extra`。写 `getattr(usage, "server_tool_use", None)` 会**永远返回 0**，联网搜索次数就全部丢失。必须先读 `model_extra["server_tool_use"]["tool_search"]`，再回退到属性访问以兼容未来 SDK。已加 `tests/test_llm_unit.py` 守住。
+- **mock 测试无法发现上游字段缺失**：`test_chat_sse.py` 整条链路都 mock 掉 `stream_completion`，所以 usage 字段形状的问题一个都测不出来。凡涉及第三方返回结构，必须至少真实调用一次（Task 14 联调正式覆盖）。
 
 ## Review Focus 对应测试（本任务承担其中 4 项）
 
