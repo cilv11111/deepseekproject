@@ -138,11 +138,77 @@ docker compose exec mysql bash -c "mysql -uroot -proot -sN -e \"SELECT id FROM i
 docker compose exec mysql mysql -uroot -proot -e "DROP DATABASE chat_test; CREATE DATABASE chat_test CHARACTER SET utf8mb4;"
 ```
 
+## 部署到阿里云 ECS
+
+把应用部署到一台公网 ECS，`docker compose` 跑四个容器（nginx / backend / mysql / redis），GitHub Actions 手工触发构建与部署。
+
+> **访问方式是公网 IP + HTTP，没有域名和证书**：密码与登录态走公网明文，适合小圈子自用。换成域名 + HTTPS 是后续任务。
+
+### 一次性准备
+
+按 `deploy/SETUP-CHECKLIST.md` 逐项完成（确认固定公网 IP、开安全组 22/80、建 ACR、准备 `.env`、配 GitHub Secrets、验证 SSH）。
+
+**最关键一项**：`APP_ORIGIN` 必须等于 `http://<公网IP>`（不带端口、不带结尾斜杠）。写错的话登录、注册、发消息全部返回 403，报错只有「请求来源不被允许」。
+
+### 首次部署
+
+```bash
+# 1. 上传部署文件
+scp -r deploy/docker-compose.yml deploy/bootstrap.sh deploy/rollback.sh deploy/mysql \
+  root@<公网IP>:/opt/ai-chat/
+scp deploy/.env root@<公网IP>:/opt/ai-chat/.env
+ssh root@<公网IP> 'chmod 600 /opt/ai-chat/.env'
+
+# 2. 在 GitHub 构建并推送镜像
+#    仓库 → Actions → deploy → Run workflow → tag 填 latest
+
+# 3. 在服务器初始化
+ssh root@<公网IP> 'cd /opt/ai-chat && bash bootstrap.sh'
+```
+
+`bootstrap.sh` 幂等，重复执行不会重复安装。它会：装 Docker、建 2G swap、拉镜像、启动、等待就绪。
+
+### 日常部署
+
+仓库 → Actions → `deploy` → **Run workflow** → 输入镜像标签（如 `v1.2`，默认 `latest`）。
+
+流程：构建前后端镜像 → 推 ACR → SSH 到服务器改写 `IMAGE_TAG` → `docker compose pull` → `alembic upgrade head` → `up -d`。
+
+迁移失败时脚本以 `set -e` 中止，不会带着旧表结构重启。
+
+### 回滚
+
+```bash
+ssh root@<公网IP> 'cd /opt/ai-chat && bash rollback.sh <之前的标签或 sha>'
+```
+
+每次构建都会推两个标签：输入的 `tag` 与 `git sha`。用 sha 可以精确回到某次构建。
+
+### 排查
+
+```bash
+# 服务状态与资源
+ssh root@<公网IP> 'cd /opt/ai-chat && docker compose ps && docker stats --no-stream'
+
+# 后端日志
+ssh root@<公网IP> 'cd /opt/ai-chat && docker compose logs -f backend'
+
+# 数据库
+ssh root@<公网IP> 'cd /opt/ai-chat && docker compose exec mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD" chat'
+```
+
+**流式回复变成一次性返回** → 检查 `deploy/nginx.conf` 里的 `proxy_buffering off` 与 `proxy_read_timeout 300s` 是否还在。
+
+**所有操作返回 403** → `APP_ORIGIN` 与实际访问地址不一致（协议、IP、端口、结尾斜杠有任何差异都会这样）。
+
+**MySQL 反复重启** → 2 GiB 内存被挤爆。检查 `deploy/mysql/my.cnf` 的调优参数与 compose 里的 `mem_limit` 是否被改过，以及 `swapon --show` 是否有 swap。
+
 ## 文档
 
 - 开发规范：`CLAUDE.md`
 - 设计与计划：`docs/superpowers/`
 - 手动验收清单：`docs/manual-acceptance.md`
+- 部署前置清单：`deploy/SETUP-CHECKLIST.md`
 
 ## 项目结构
 
