@@ -20,53 +20,37 @@
 - 不实现分页。
 - 新建时不落任何 message，title 固定「新对话」（首条消息时由 Task 06 覆盖）。
 - 删除为硬删除，messages 由 FK `ON DELETE CASCADE` 清除（建表时已设）。
+- **路由路径用 `""` 与 `"/{conv_id}"`**：`APIRouter(prefix="/api/conversations")` 下，列表与新建用 `""`（不用 `"/"`，否则 `/api/conversations/` 与 `/api/conversations` 会不匹配）；详情用 `"/{conv_id}"`。
+- **测试夹具**：`conftest.py` 用 `auth_user` fixture（建用户 + `login_as` 写 cookie）代替计划里的 `auth_headers`；`login_as(client, user)` 供多用户场景显式登录。
 
-- [ ] **Step 1: 写失败测试 `tests/test_conversations.py`**
+## Review Focus 对应测试
 
-```python
-async def test_create_returns_default_title(client, auth_headers):
-    r = await client.post("/api/conversations", headers=auth_headers)
-    assert r.status_code == 200
-    assert r.json()["title"] == "新对话"
+- 越权（Review Focus 第 4 条）：`test_get_other_users_conversation_404` / `test_delete_other_users_conversation_404` / `test_list_does_not_leak_other_users`
+- 边界：不存在的 id → 404；未登录四个接口全 401；列表倒序；消息字段形状；删除级联
 
-async def test_list_only_own_and_desc(client, session, auth_headers):
-    # 用户 A 建 2 个（第二个更新 updated_at 更晚），用户 B 建 1 个
-    # A 的列表长度为 2，且第一个是 updated_at 更晚的
+- [x] **Step 1: 写失败测试 `tests/test_conversations.py`**
 
-async def test_get_other_users_conversation_404(client, session, auth_headers):
-    # B 的会话 id 用 A 的 cookie 取 → 404
+实测 14 个测试（覆盖计划 6 个 + 列表形状、消息字段形状、仅本人可见不泄露、id 不存在 404、删除两个入口的 404、四接口未登录）。
 
-async def test_delete_other_users_conversation_404(client, session, auth_headers):
-    # B 的会话 id 用 A 的 cookie 删 → 404，且 B 的会话仍然存在
-
-async def test_delete_removes_messages(client, session, auth_headers):
-    # 建会话 + 2 条 message，删除后 messages count == 0
-
-async def test_unauthenticated_401(client):
-    assert (await client.get("/api/conversations")).status_code == 401
-```
-
-> `auth_headers` 与 `session` 里的用户由 conftest 的辅助函数创建：建议在 `conftest.py` 加 `async def create_user(session, email) -> User` 与 `async def login_cookie(client, user) -> None`（直接用 `create_access_token` 写 cookie），各任务复用。
-
-- [ ] **Step 2: 运行，确认失败**
+- [x] **Step 2: 运行，确认失败**
 
 Run: `pytest tests/test_conversations.py -v`
-Expected: FAIL（404）
+Expected: FAIL（404）—— 实测 `11 failed, 3 passed`。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
-`schemas.py` 增 `MessageOut`、`ConversationOut`、`ConversationDetailOut`（字段与接口一致，`updated_at`/`created_at` 用 `datetime`）。
-`routers/conversations.py` 四个路由 + `get_owned_conversation` 辅助（`select(Conversation).where(id==, user_id==current_user.id)`，无行 → 404）。
-`main.py` 挂载。
+`schemas.py` 增 `MessageOut`、`ConversationOut`、`ConversationDetailOut`。
+`routers/conversations.py` 四个路由 + `get_owned_conversation` 辅助；详情按 `Message.id` 升序返回。
+`main.py` 挂载 `conversations.router`。
 
-- [ ] **Step 4: 运行通过**
+- [x] **Step 4: 运行通过**
 
 Run: `pytest tests/test_conversations.py -v`
-Expected: PASS。
+Expected: PASS —— 实测 `14 passed in 1.53s`；全量 `68 passed in 4.59s`。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
-git add backend/app/routers/conversations.py backend/app/schemas.py backend/tests/test_conversations.py
-git commit -m "feat(backend): conversation CRUD scoped to owner"
+git add backend/app backend/tests
+git commit -m "feat(对话增删改查接口):step 3 - 实现本人范围内的对话列表、新建、详情与删除"
 ```
