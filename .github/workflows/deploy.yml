@@ -101,11 +101,14 @@ jobs:
           npm ci
           npx vitest run
 
-  # 只有 push main 或手工触发才推送镜像并部署
+  # 只有推 main 或手工触发（且限定 main）才推送镜像并部署
   deploy:
     needs: build
-    # 只有推到 main 或手工触发才部署；其他分支的 push 到此为止（只做 CI）
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    # 其他分支的 push 到此为止（只做 CI）。
+    # workflow_dispatch 也要求当前分支是 main，避免在分支上误部署未合并的代码。
+    if: |
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
