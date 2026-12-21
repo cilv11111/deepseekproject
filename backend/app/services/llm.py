@@ -16,10 +16,31 @@ from app.config import settings
 
 GENERIC_ERROR_MESSAGE = "生成中断，请重新发送"
 
+# DeepSeek 服务端限制：v4-pro 不支持 server_tool_use（联网工具）。
+# 触发时上游返回 400，原文含 "server-side tool calls ... unavailable for model deepseek-v4-pro"。
+WEB_SEARCH_UNSUPPORTED_MESSAGE = (
+    "deepseek-v4-pro 不支持联网搜索，请切换到 deepseek-flash 后重试"
+)
+
 WEB_TOOLS = [
     {"type": "deepseek_web_search"},
     {"type": "deepseek_read_url"},
 ]
+
+
+def _error_message_for(exc: BaseException) -> str:
+    """把上游异常映射成用户可读文案。
+
+    只认已知的服务端限制；其余一律落到笼统文案，绝不透出原始异常
+    （原文可能含 key、内部路径等信息）。
+    """
+    text = str(getattr(exc, "message", "") or exc).lower()
+    status = getattr(exc, "status_code", None)
+
+    if status == 400 and "server-side tool calls" in text and "deepseek-v4-pro" in text:
+        return WEB_SEARCH_UNSUPPORTED_MESSAGE
+
+    return GENERIC_ERROR_MESSAGE
 
 
 def build_client() -> AsyncOpenAI:
@@ -91,5 +112,5 @@ async def stream_completion(
                         "search_count": _search_count_from(usage),
                     },
                 }
-    except Exception:  # noqa: BLE001 - 任何上游错误都归一化
-        yield {"type": "error", "message": GENERIC_ERROR_MESSAGE}
+    except Exception as exc:  # noqa: BLE001 - 任何上游错误都归一化
+        yield {"type": "error", "message": _error_message_for(exc)}
