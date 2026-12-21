@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { MODELS, FLASH_MODEL } from "../lib/models";
+import { MODELS, FLASH_MODEL, supportsWebSearch } from "../lib/models";
 
 interface Props {
   onSend: (payload: { content: string; model: string; web_search: boolean }) => void;
@@ -27,11 +27,15 @@ export default function Composer({ onSend, onStop, busy, canSend, disabled = fal
   const [model, setModel] = useState<string>(readModel);
   const [webSearch, setWebSearch] = useState<boolean>(readWebSearch);
 
+  // v4-pro 不支持联网工具（DeepSeek 服务端限制），选中时强制关闭
+  const webSearchAvailable = supportsWebSearch(model);
+  const effectiveWebSearch = webSearch && webSearchAvailable;
+
   const canSubmit = content.trim().length > 0 && canSend && !busy && !disabled;
 
   function handleSubmit() {
     if (!canSubmit) return;
-    onSend({ content, model, web_search: webSearch });
+    onSend({ content, model, web_search: effectiveWebSearch });
     setContent("");
   }
 
@@ -74,12 +78,18 @@ export default function Composer({ onSend, onStop, busy, canSend, disabled = fal
           <label className="flex items-center gap-1.5">
             <input
               type="checkbox"
-              checked={webSearch}
+              checked={effectiveWebSearch}
               onChange={handleWebSearchToggle}
-              disabled={busy}
+              disabled={busy || !webSearchAvailable}
             />
             联网搜索
           </label>
+
+          {!webSearchAvailable && (
+            <span className="text-[11px] text-amber-600">
+              v4-pro 不支持联网，请改用 deepseek-flash
+            </span>
+          )}
         </div>
 
         <div className="flex items-end gap-2">
