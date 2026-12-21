@@ -135,10 +135,14 @@ async def _reply_stream(
 ) -> AsyncIterator[str]:
     """SSE 生成器。
 
-    三种结局：
+    四种结局：
     - 正常完成 → 发 done（含 usage 与三本额度快照），assistant 消息 is_complete=True
     - 上游报错 / 收到 error 事件 → 发 error，已收内容按 is_complete=False 入库
-    - 客户端断开（CancelledError）→ 同样按 is_complete=False 入库，然后重抛
+    - 客户端断开（CancelledError，任务被 cancel）→ is_complete=False，重抛
+    - 客户端断开（GeneratorExit，生成器被 aclose）→ is_complete=False，重抛
+
+    注意：GeneratorExit 继承自 BaseException，`except Exception` 捕不到它，
+    必须单独处理，否则用户点「停止」后消息会被误存为「已完成」。
     """
     parts: list[str] = []
     usage: dict | None = None
@@ -157,8 +161,8 @@ async def _reply_stream(
                 outcome = "error"
                 yield _sse("error", {"message": event["message"]})
                 break
-    except asyncio.CancelledError:
-        # 客户端断开：已收内容照样入库，然后必须重抛，不能吞
+    except (asyncio.CancelledError, GeneratorExit):
+        # 客户端断开：已收内容按「中断」入库，然后必须重抛，不能吞
         outcome = "cancelled"
         raise
     except Exception:  # noqa: BLE001 - 上游异常统一转成固定文案
