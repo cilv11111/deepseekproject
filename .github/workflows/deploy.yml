@@ -101,11 +101,14 @@ jobs:
           npm ci
           npx vitest run
 
-  # 只有 push main 或手工触发才推送镜像并部署
+  # 只有推 main 或手工触发（且限定 main）才推送镜像并部署
   deploy:
     needs: build
-    # 只有推到 main 或手工触发才部署；其他分支的 push 到此为止（只做 CI）
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    # 其他分支的 push 到此为止（只做 CI）。
+    # workflow_dispatch 也要求当前分支是 main，避免在分支上误部署未合并的代码。
+    if: |
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -150,13 +153,21 @@ jobs:
 
       - name: SSH deploy to ECS
         uses: appleboy/ssh-action@v1
+        env:
+          # 通过 envs 传入，避免在脚本里明文拼接凭据
+          ACR_REGISTRY: ${{ env.REGISTRY }}
+          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
+          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
         with:
           host: ${{ secrets.ECS_HOST }}
           username: ${{ secrets.ECS_USER }}
           key: ${{ secrets.ECS_SSH_KEY }}
+          envs: ACR_REGISTRY,ACR_USERNAME,ACR_PASSWORD
           script: |
             set -e
             cd /opt/ai-chat
+            # 服务器必须能拉私有仓库镜像：每次部署前重新登录，避免凭据过期
+            echo "$ACR_PASSWORD" | docker login "$ACR_REGISTRY" -u "$ACR_USERNAME" --password-stdin
             # 写入本次标签，保证「构建的 tag」= 「部署的 tag」，回滚才有意义
             if grep -q '^IMAGE_TAG=' .env; then
               sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=${{ steps.tag.outputs.value }}/" .env
