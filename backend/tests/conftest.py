@@ -8,7 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from app.config import settings
-from app.db import Base, get_session
+from app.db import Base, get_session, get_session_factory
+from app.deps import get_redis
 from app.main import app
 from app.models import Conversation, InviteCode, Message, UsageEvent, User
 
@@ -60,11 +61,15 @@ async def redis() -> AsyncIterator[aioredis.Redis]:
 
 
 @pytest_asyncio.fixture(loop_scope="session")
-async def client(session) -> AsyncIterator[httpx.AsyncClient]:
+async def client(session, session_factory, redis) -> AsyncIterator[httpx.AsyncClient]:
     async def override_get_session():
         yield session
 
     app.dependency_overrides[get_session] = override_get_session
+    # 流式生成器用独立 session 落库，必须指向测试库
+    app.dependency_overrides[get_session_factory] = lambda: session_factory
+    # Redis 依赖同样指向测试实例（Task 06 起所有聊天相关测试都需要）
+    app.dependency_overrides[get_redis] = lambda: redis
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(
         transport=transport,
