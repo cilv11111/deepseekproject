@@ -35,7 +35,9 @@ services:
   mysql:
     image: mysql:8.4
     restart: unless-stopped
-    mem_limit: 512m
+    # 实测：buffer pool 128M 配置下 MySQL 常驻约 450M（含连接、临时表等）。
+    # 512M 上限会让它长期处于 88% 高位，一旦有并发就触发 OOM。给到 640M。
+    mem_limit: 640m
     environment:
       MYSQL_DATABASE: chat
       MYSQL_USER: app
