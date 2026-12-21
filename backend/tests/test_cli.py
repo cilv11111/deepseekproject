@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 
 from sqlalchemy import select
 
-from app.cli import SEARCH_PRICE_PER_1000, PRICE, est_cost, usage_summary
+from app.cli import SEARCH_PRICE_PER_1000, PRICE, est_cost, list_invites_rows, usage_summary
 from app.models import InviteCode, UsageEvent
 from app.services.invites import generate_code
 from tests.conftest import create_user
@@ -130,6 +130,31 @@ async def test_generate_admin_codes_have_no_creator(session):
     stored = await session.scalar(select(InviteCode).where(InviteCode.code == invite.code))
     assert stored.created_by is None
     assert stored.note == "给小王"
+
+
+async def test_list_invites_rows_all(session):
+    user = await create_user(session, email="cli-owner@example.com", display_name="拥有者")
+
+    admin = await generate_code(session, None)
+    mine = await generate_code(session, user.id)
+    await session.commit()
+
+    rows = await list_invites_rows(session, mine_only=False)
+    assert len(rows) == 2
+    creators = {row["creator"] for row in rows}
+    assert creators == {"管理员", "拥有者"}
+
+
+async def test_list_invites_rows_mine_only(session):
+    user = await create_user(session, email="cli-owner2@example.com", display_name="拥有者2")
+
+    await generate_code(session, None)
+    await generate_code(session, user.id)
+    await session.commit()
+
+    rows = await list_invites_rows(session, mine_only=True)
+    assert len(rows) == 1
+    assert rows[0]["creator"] == "拥有者2"
 
 
 def test_price_table_covers_both_models():

@@ -138,25 +138,42 @@ async def _cmd_create_invite(note: str | None, count: int) -> None:
         print(code)
 
 
-async def _cmd_list_invites() -> None:
+async def list_invites_rows(
+    session: AsyncSession, mine_only: bool = False
+) -> list[dict[str, Any]]:
+    """列出邀请码。mine_only=True 时只看用户自助生成的（不含管理员码）。"""
+    stmt = (
+        select(InviteCode, User.display_name)
+        .outerjoin(User, User.id == InviteCode.created_by)
+        .order_by(InviteCode.created_at.desc())
+    )
+    if mine_only:
+        stmt = stmt.where(InviteCode.created_by.is_not(None))
+    rows = (await session.execute(stmt)).all()
+
+    return [
+        {
+            "code": invite.code,
+            "creator": creator_name if creator_name else "管理员",
+            "used_by": invite.used_by,
+            "note": invite.note,
+        }
+        for invite, creator_name in rows
+    ]
+
+
+async def _cmd_list_invites(mine: bool = False) -> None:
     async with SessionLocal() as session:
-        rows = (
-            await session.execute(
-                select(InviteCode, User.display_name)
-                .outerjoin(User, User.id == InviteCode.created_by)
-                .order_by(InviteCode.created_at.desc())
-            )
-        ).all()
+        rows = await list_invites_rows(session, mine_only=mine)
 
     if not rows:
         print("没有任何邀请码。")
         return
 
-    for invite, creator_name in rows:
-        creator = creator_name if creator_name else "管理员"
-        state = f"已被使用 (user {invite.used_by})" if invite.used_by else "未使用"
-        note = f" 备注={invite.note}" if invite.note else ""
-        print(f"{invite.code}  生成者={creator}  {state}{note}")
+    for row in rows:
+        state = f"已被使用 (user {row['used_by']})" if row["used_by"] else "未使用"
+        note = f" 备注={row['note']}" if row["note"] else ""
+        print(f"{row['code']}  生成者={row['creator']}  {state}{note}")
 
 
 async def _cmd_usage_report(day_from: date, day_to: date) -> None:
@@ -177,7 +194,10 @@ def build_parser() -> argparse.ArgumentParser:
     create.add_argument("--note", default=None, help="备注（给谁用）")
     create.add_argument("--count", type=int, default=1, help="生成数量，默认 1")
 
-    sub.add_parser("list-invites", help="列出所有邀请码")
+    listing = sub.add_parser("list-invites", help="列出所有邀请码")
+    listing.add_argument(
+        "--mine", action="store_true", help="只列出用户自助生成的码（不含管理员码）"
+    )
 
     report = sub.add_parser("usage-report", help="按用户与模型汇总用量")
     report.add_argument("--day", type=_parse_date, default=None, help="只统计某一天")
@@ -193,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "create-invite":
         asyncio.run(_cmd_create_invite(args.note, args.count))
     elif args.command == "list-invites":
-        asyncio.run(_cmd_list_invites())
+        asyncio.run(_cmd_list_invites(args.mine))
     elif args.command == "usage-report":
         today = datetime.now().date()
         if args.day:
